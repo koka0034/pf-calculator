@@ -2584,8 +2584,9 @@ function renderInvDiff(){
       const f = counted ? ((invState.fact[key] || 0) + pf) : null;
       const c = invState.calc[key] || 0;
       const d = counted ? (f - c) : null;
-      // нулевые расхождения не показываем никогда — ни в списке, ни в «Показать: все»
-      if(d === null || Math.abs(d) < 0.0005) return;
+      // фильтр «только расхождения» скрывает нулевые и непосчитанные;
+      // «Показать: все» показывает все позиции — и в списке, и в печати
+      if(!invShowAll && (d === null || Math.abs(d) < 0.0005)) return;
       rows.push({g:g.g, n:gd.n, u:gd.u, f:f, c:c, d:d});
     });
   });
@@ -2846,28 +2847,33 @@ function printDiff(){
     g.goods.forEach(gd=>{
       const key = goodKey(g.g, gd.n);
       const pf = (invState.pfAdd && invState.pfAdd[key]) || 0;
-      const has = isCounted(key);
-      if(!has) return;
-      const f = (invState.fact[key] || 0) + pf;
+      const counted = isCounted(key);
+      const f = counted ? ((invState.fact[key] || 0) + pf) : null;
       const c = invState.calc[key] || 0;
-      const d = f - c;
-      if(Math.abs(d) < 0.0005) return;   // без расхождения — в печать не идёт
+      const d = counted ? (f - c) : null;
+      // печать повторяет выбранный фильтр на странице:
+      // «только расхождения» — позиции с реальным ±, «все» — все позиции
+      if(!invShowAll && (d === null || Math.abs(d) < 0.0005)) return;
       rows.push({g:g.g, n:gd.n, u:gd.u, f:f, c:c, d:d});
     });
   });
-  rows.sort((a,b)=> Math.abs(b.d) - Math.abs(a.d));
+  if(!invShowAll) rows.sort((a,b)=> Math.abs(b.d) - Math.abs(a.d));
   let h = '<h1>Отчёт по расхождениям</h1>';
-  h += '<div class="pmeta">Склад: '+esc(invRest||"")+' · Дата: '+esc(date)+' · сформировано: '+esc(localToday())+'</div>';
+  h += '<div class="pmeta">Склад: '+esc(invRest||"")+' · Дата: '+esc(date)
+     + ' · Фильтр: ' + (invShowAll ? "все позиции" : "только расхождения")
+     + ' · сформировано: '+esc(localToday())+'</div>';
   if(!rows.length){
-    h += '<p class="pempty">Нет введённых данных — расхождения отсутствуют.</p>';
+    h += '<p class="pempty">' + (invShowAll ? "Нет данных." : "Расхождений нет — факт совпадает с расчётом.") + '</p>';
   } else {
     h += '<table><tr><th>Товар</th><th>Факт</th><th>Расчёт</th><th>±</th></tr>';
     rows.forEach(r=>{
-      const dCls = r.d > 0.0005 ? "pos" : r.d < -0.0005 ? "neg" : "zero";
+      const fStr = r.f === null ? "—" : fmt(r.f);
+      const dStr = r.d === null ? "—" : fmtDiff(r.d);
+      const dCls = r.d === null ? "" : (r.d > 0.0005 ? "pos" : r.d < -0.0005 ? "neg" : "zero");
       h += '<tr><td><span class="dg">'+esc(r.g)+'</span>'+esc(r.n)+' <span class="unit">'+esc(r.u)+'</span></td>'
-         + '<td class="num">'+fmt(r.f)+'</td>'
+         + '<td class="num">'+fStr+'</td>'
          + '<td class="num">'+fmt(r.c)+'</td>'
-         + '<td class="diffc '+dCls+'">'+fmtDiff(r.d)+'</td></tr>';
+         + '<td class="diffc '+dCls+'">'+dStr+'</td></tr>';
     });
     h += '</table>';
   }
