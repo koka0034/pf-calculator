@@ -2465,6 +2465,18 @@ function rowMoney(diff, name){
    В общий счётчик идут только позиции от 50 ₽ — мелкие расхождения не засоряют итог,
    но в строке видны все значения. */
 const MONEY_MIN = 50;
+/* Мелкие расхождения (< 50 ₽) по нештучным товарам не попадают в сводку расхождений
+   и на печать. Штучные товары показываем всегда; без себестоимости — тоже показываем
+   (оценить сумму нельзя). Нулевые расхождения этим правилом не скрываются. */
+function diffHiddenByMoney(diff, unit, name){
+  if(Math.abs(diff) < 0.0005) return false;
+  const u = String(unit || "").trim().toLowerCase();
+  if(u.indexOf("шт") === 0) return false;
+  const cost = costOf(name);
+  if(!(cost > 0)) return false;
+  const money = Math.round(Math.abs(diff) * cost * 100) / 100;
+  return money < MONEY_MIN;
+}
 function moneyRollup(){
   const costs = invState.costs || {};
   const hasCosts = Object.keys(costs).length > 0;
@@ -2575,6 +2587,7 @@ function updateInvStats(){
 function renderInvDiff(){
   const box = document.getElementById("invDiffList");
   const rows = [];
+  let hiddenSmall = 0;
   INV_GROUPS.forEach(g=>{
     if(g.g === "База данных") return;
     g.goods.forEach(gd=>{
@@ -2584,6 +2597,10 @@ function renderInvDiff(){
       const f = counted ? ((invState.fact[key] || 0) + pf) : null;
       const c = invState.calc[key] || 0;
       const d = counted ? (f - c) : null;
+      if(d !== null && diffHiddenByMoney(d, gd.u, gd.n)){
+        if(Math.abs(d) >= 0.0005) hiddenSmall++;
+        return;
+      }
       // фильтр «только расхождения» скрывает нулевые и непосчитанные;
       // «Показать: все» показывает все позиции — и в списке, и в печати
       if(!invShowAll && (d === null || Math.abs(d) < 0.0005)) return;
@@ -2592,7 +2609,8 @@ function renderInvDiff(){
   });
   if(!invShowAll) rows.sort((a,b)=> Math.abs(b.d) - Math.abs(a.d));
   if(!rows.length){
-    box.innerHTML = '<div class="empty">' + (invShowAll ? "Нет данных" : "Расхождений нет — факт совпадает с расчётом") + '</div>';
+    box.innerHTML = '<div class="empty">' + (hiddenSmall ? "Расхождений от 50 ₽ нет — мелкие позиции скрыты"
+      : (invShowAll ? "Нет данных" : "Расхождений нет — факт совпадает с расчётом")) + '</div>';
     return;
   }
   let h = '<table><tr><th>Товар</th><th>Факт</th><th>Расчёт</th><th>±</th></tr>';
@@ -2842,6 +2860,7 @@ function printDiff(){
   const date = invState.date || localToday();
   const area = document.getElementById("printArea");
   const rows = [];
+  let hiddenSmall = 0;
   INV_GROUPS.forEach(g=>{
     if(g.g === "База данных") return;
     g.goods.forEach(gd=>{
@@ -2851,6 +2870,10 @@ function printDiff(){
       const f = counted ? ((invState.fact[key] || 0) + pf) : null;
       const c = invState.calc[key] || 0;
       const d = counted ? (f - c) : null;
+      if(d !== null && diffHiddenByMoney(d, gd.u, gd.n)){
+        if(Math.abs(d) >= 0.0005) hiddenSmall++;
+        return;
+      }
       // печать повторяет выбранный фильтр на странице:
       // «только расхождения» — позиции с реальным ±, «все» — все позиции
       if(!invShowAll && (d === null || Math.abs(d) < 0.0005)) return;
@@ -2863,7 +2886,8 @@ function printDiff(){
      + ' · Фильтр: ' + (invShowAll ? "все позиции" : "только расхождения")
      + ' · сформировано: '+esc(localToday())+'</div>';
   if(!rows.length){
-    h += '<p class="pempty">' + (invShowAll ? "Нет данных." : "Расхождений нет — факт совпадает с расчётом.") + '</p>';
+    h += '<p class="pempty">' + (hiddenSmall ? "Расхождений от 50 ₽ нет — мелкие позиции скрыты."
+      : (invShowAll ? "Нет данных." : "Расхождений нет — факт совпадает с расчётом.")) + '</p>';
   } else {
     h += '<table><tr><th>Товар</th><th>Факт</th><th>Расчёт</th><th>±</th></tr>';
     rows.forEach(r=>{
