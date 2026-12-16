@@ -371,6 +371,7 @@
     #printArea td.diffc.neg{color:#d32f2f}
     #printArea td.diffc.pos{color:#11682f}
     #printArea .pempty{color:#999}
+    #printArea tr.pgrp td{background:#eee;font-weight:700}
   }
   /* --- история --- */
   .hrest{margin:14px 0}
@@ -2880,27 +2881,66 @@ function printDiff(){
       rows.push({g:g.g, n:gd.n, u:gd.u, f:f, c:c, d:d});
     });
   });
-  if(!invShowAll) rows.sort((a,b)=> Math.abs(b.d) - Math.abs(a.d));
+
+  // разделы печати: сначала излишки (+), потом недостачи (−), затем позиции без расхождения
+  const sections = [
+    { title:"Излишки (+)",      test:function(r){ return r.d !== null && r.d > 0.0005; } },
+    { title:"Недостачи (−)",    test:function(r){ return r.d !== null && r.d < -0.0005; } },
+    { title:"Без расхождения",  test:function(r){ return r.d === null || Math.abs(r.d) < 0.0005; } }
+  ];
+  const parts = [];
+  let total = 0;
+  sections.forEach(function(sec){
+    const list = rows.filter(sec.test);
+    if(!list.length) return;
+    total += list.length;
+    parts.push({ title:sec.title, rows:list });
+  });
+
   let h = '<h1>Отчёт по расхождениям</h1>';
   h += '<div class="pmeta">Склад: '+esc(invRest||"")+' · Дата: '+esc(date)
      + ' · Фильтр: ' + (invShowAll ? "все позиции" : "только расхождения")
      + ' · сформировано: '+esc(localToday())+'</div>';
-  if(!rows.length){
+
+  if(!total){
     h += '<p class="pempty">' + (hiddenSmall ? "Расхождений от 50 ₽ нет — мелкие позиции скрыты."
       : (invShowAll ? "Нет данных." : "Расхождений нет — факт совпадает с расчётом.")) + '</p>';
-  } else {
-    h += '<table><tr><th>Товар</th><th>Факт</th><th>Расчёт</th><th>±</th></tr>';
-    rows.forEach(r=>{
-      const fStr = r.f === null ? "—" : fmt(r.f);
-      const dStr = r.d === null ? "—" : fmtDiff(r.d);
-      const dCls = r.d === null ? "" : (r.d > 0.0005 ? "pos" : r.d < -0.0005 ? "neg" : "zero");
-      h += '<tr><td><span class="dg">'+esc(r.g)+'</span>'+esc(r.n)+' <span class="unit">'+esc(r.u)+'</span></td>'
-         + '<td class="num">'+fStr+'</td>'
-         + '<td class="num">'+fmt(r.c)+'</td>'
-         + '<td class="diffc '+dCls+'">'+dStr+'</td></tr>';
-    });
-    h += '</table>';
+    area.innerHTML = h;
+    window.print();
+    return;
   }
+
+  parts.forEach(function(sec){
+      // группы — в порядке справочника (как во вкладке «Товары»), товары внутри — по алфавиту
+      const byGroup = new Map();
+      sec.rows.forEach(function(r){
+        if(!byGroup.has(r.g)) byGroup.set(r.g, []);
+        byGroup.get(r.g).push(r);
+      });
+      const order = [];
+      INV_GROUPS.forEach(function(g){ if(byGroup.has(g.g)) order.push(g.g); });
+      Array.from(byGroup.keys()).forEach(function(gn){ if(order.indexOf(gn) < 0) order.push(gn); });
+
+      h += '<h2>' + esc(sec.title) + ' · ' + sec.rows.length + ' поз.</h2>';
+      h += '<table><tr><th>Товар</th><th>Факт</th><th>Расчёт</th><th>±</th></tr>';
+      order.forEach(function(gn){
+        const list = byGroup.get(gn).slice().sort(function(a,b){
+          return String(a.n).localeCompare(String(b.n), "ru", { sensitivity:"base" });
+        });
+        h += '<tr class="pgrp"><td colspan="4">' + esc(gn) + ' · ' + list.length + ' поз.</td></tr>';
+        list.forEach(function(r){
+          const fStr = r.f === null ? "—" : fmt(r.f);
+          const dStr = r.d === null ? "—" : fmtDiff(r.d);
+          const dCls = r.d === null ? "" : (r.d > 0.0005 ? "pos" : r.d < -0.0005 ? "neg" : "zero");
+          h += '<tr><td>'+esc(r.n)+' <span class="unit">'+esc(r.u)+'</span></td>'
+             + '<td class="num">'+fStr+'</td>'
+             + '<td class="num">'+fmt(r.c)+'</td>'
+             + '<td class="diffc '+dCls+'">'+dStr+'</td></tr>';
+        });
+      });
+      h += '</table>';
+  });
+
   area.innerHTML = h;
   window.print();
 }
